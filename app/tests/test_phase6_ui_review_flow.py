@@ -329,6 +329,7 @@ def test_ui_presession_clarification_follow_up_opens_review_session(
     )
     assert first.status_code == 200
     assert "I need clarification before a review session can be opened." in first.text
+    assert "Which academic year should be used?" in first.text
     assert _extract_hidden_input(first.text, "session_id") is None
 
     follow_up = api_client.post(
@@ -344,6 +345,30 @@ def test_ui_presession_clarification_follow_up_opens_review_session(
         assert assertion_session.exec(select(Student)).all() == []
         assert assertion_session.exec(select(Enrollment)).all() == []
         assert assertion_session.exec(select(EnrollmentSubject)).all() == []
+
+
+def test_ui_summary_follow_up_returns_session_summary_not_mapping_error(
+    api_client: TestClient,
+    fake_ui_orchestrator,
+) -> None:
+    """Summary-type follow-up should return a recap from active preview state."""
+
+    _login(api_client)
+    first = api_client.post(
+        "/ui/analyze",
+        data={"prompt": "Ravi is in class 6"},
+    )
+    assert first.status_code == 200
+    assert _extract_hidden_input(first.text, "session_id") is not None
+
+    summary = api_client.post(
+        "/ui/analyze",
+        data={"prompt": "Can you summarize what you will write to the database?"},
+    )
+    assert summary.status_code == 200
+    assert "Here is the current review summary from deterministic preview." in summary.text
+    assert "Commit Eligibility: ready for approval and commit" in summary.text
+    assert "did not map to a concrete field update yet" not in summary.text
 
 
 def test_ui_analyze_is_read_only_for_business_tables(

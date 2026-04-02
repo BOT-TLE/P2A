@@ -20,7 +20,12 @@ from app.llm.orchestrator import NaturalLanguageOrchestrator
 from app.models.audit import ClarificationItem, IntakeSession
 from app.models.common import ClarificationStatus, IntakeSessionStatus
 from app.schemas.enrollment_decision import StudentIntakePayload
-from app.schemas.intake_flow import IntakeClarifyRequest, IntakeCommitRequest, IntakePreviewRequest
+from app.schemas.intake_flow import (
+    IntakeClarifyRequest,
+    IntakeCommitRequest,
+    IntakePreviewRequest,
+    IntakePreviewResponse,
+)
 from app.schemas.nl_orchestration import NaturalLanguageIntakeRequest, StudentIntakeExtraction
 from app.services.errors import WorkflowServiceError
 from app.services.intake_workflow_service import IntakeSessionNotFoundError, IntakeWorkflowService
@@ -846,6 +851,55 @@ def _derive_answers_from_plain_prompt(prompt: str) -> dict[str, Any]:
     return answers
 
 
+def _is_summary_request(prompt: str) -> bool:
+    """Return whether prompt is asking for current plan summary instead of field updates."""
+
+    lowered = prompt.lower()
+    summary_tokens = (
+        "summary",
+        "summarize",
+        "what are you adding",
+        "what data",
+        "what will change",
+        "show changes",
+        "recap",
+    )
+    return any(token in lowered for token in summary_tokens)
+
+
+def _build_preview_summary_bullets(preview: IntakePreviewResponse) -> list[str]:
+    """Build concise conversational summary bullets from deterministic preview model."""
+
+    payload = preview.normalized_payload
+    bullets = [
+        f"Student: {payload.student_name}",
+        f"Grade: {payload.grade}",
+        f"Academic Year: {payload.academic_year_code}",
+    ]
+    if payload.stream_code:
+        bullets.append(f"Stream: {payload.stream_code}")
+    if payload.writing_instrument:
+        bullets.append(f"Writing Instrument: {payload.writing_instrument}")
+    if payload.elective_choices:
+        bullets.append(
+            "Elective Choices: " + ", ".join(str(item) for item in payload.elective_choices)
+        )
+
+    if preview.clarification_items:
+        bullets.append(
+            "Pending Clarifications: "
+            + ", ".join(item.field_key for item in preview.clarification_items)
+        )
+    else:
+        bullets.append("No pending clarifications.")
+
+    bullets.append(
+        "Commit Eligibility: "
+        + ("ready for approval and commit" if preview.commit_allowed else "blocked")
+    )
+    return bullets
+
+
 def _normalize_optional_text(value: Any) -> str | None:
     """Normalize optional text value into stripped string or None."""
 
@@ -991,6 +1045,7 @@ def _base_dashboard_context(request: Request) -> dict[str, Any]:
         "request": request,
         "page_title": "Local Review Chat",
         "prompt": "",
+        "composer_prompt": "",
         "session_id": None,
         "extraction": None,
         "normalized_payload": None,
@@ -1076,6 +1131,7 @@ def _render_dashboard(
     context.update(
         {
             "prompt": prompt,
+            "composer_prompt": "",
             "session_id": str(session_id) if session_id else None,
             "extraction": extraction,
             "normalized_payload": normalized_payload,
@@ -1408,15 +1464,17 @@ async def ui_analyze_prompt(
 
     debug_trace: list[dict[str, Any]] = []
     form = await request.form()
-    prompt = str(form.get("prompt", "")).strip()
+    form_payload = {key: value for key, value in form.multi_items()}
+    prompt = str(form_payload.get("prompt", "")).strip()
+    direct_answers = _build_clarification_answers(form_payload)
     _append_debug_event(
         debug_trace,
         stage="ui.analyze.request",
-        payload={"prompt": prompt},
+        payload={"prompt": prompt, "direct_answers": direct_answers},
     )
-    _log_stage(stage="ui.analyze.request", payload={"prompt": prompt})
+    _log_stage(stage="ui.analyze.request", payload={"prompt": prompt, "direct_answers": direct_answers})
 
-    if not prompt:
+    if not prompt and not direct_answers:
         history = _append_chat_message(
             request,
             role="assistant",
@@ -1449,13 +1507,29 @@ async def ui_analyze_prompt(
             chat_messages=history,
         )
 
-    history = _append_chat_message(
-        request,
-        role="user",
-        message_type="user_prompt",
-        title="You",
-        text=prompt,
-    )
+    if prompt:
+        history = _append_chat_message(
+            request,
+            role="user",
+            message_type="user_prompt",
+            title="You",
+            text=prompt,
+        )
+    else:
+        history = _get_chat_history(request)
+
+    if direct_answers:
+        history = _append_chat_message(
+            request,
+            role="user",
+            message_type="user_prompt",
+            title="You",
+            text="Applied clarification answers.",
+            bullets=[
+                f"{_format_field_key(key)}: {value}"
+                for key, value in direct_answers.items()
+            ],
+        )
 
     workflow_service = IntakeWorkflowService()
     orchestrator = _build_orchestrator()
@@ -1489,6 +1563,39 @@ async def ui_analyze_prompt(
             merged_answers = dict(fallback_answers)
             merged_answers.update(extraction_answers)
             merged_answers.update(inferred_answers)
+            merged_answers.update(direct_answers)
+
+            if not merged_answers and _is_summary_request(prompt):
+                history = _append_chat_message(
+                    request,
+                    role="assistant",
+                    message_type="assistant_preview_ready",
+                    title="Assistant",
+                    text="Here is the current review summary from deterministic preview.",
+                    bullets=_build_preview_summary_bullets(active_preview),
+                )
+                return _render_dashboard(
+                    request,
+                    prompt=prompt,
+                    extraction=(
+                        extracted_follow_up.model_dump(mode="json")
+                        if extracted_follow_up is not None
+                        else None
+                    ),
+                    session_id=active_session_id,
+                    normalized_payload=active_preview.normalized_payload.model_dump(mode="json"),
+                    defaults_applied=active_preview.defaults_applied,
+                    applied_rule_codes=active_preview.applied_rule_codes,
+                    warnings=active_preview.warnings,
+                    missing_fields=active_preview.missing_fields,
+                    clarification_items=clarification_payload,
+                    commit_allowed=active_preview.commit_allowed,
+                    write_plan=active_preview.model_dump(mode="json"),
+                    tables_touched=active_preview.tables_touched,
+                    ui_message="Summary generated from active session preview.",
+                    debug_trace=debug_trace,
+                    chat_messages=history,
+                )
 
             if merged_answers:
                 workflow_service.clarify(
@@ -1650,6 +1757,7 @@ async def ui_analyze_prompt(
         merged_updates: dict[str, Any] = dict(fallback_answers)
         merged_updates.update(extraction_answers)
         merged_updates.update(inferred_answers)
+        merged_updates.update(direct_answers)
 
         merged_extraction = dict(previous_extraction)
         allowed_fields = {
@@ -1809,6 +1917,34 @@ async def ui_analyze_prompt(
             chat_messages=history,
         )
 
+    if not prompt and direct_answers:
+        history = _append_chat_message(
+            request,
+            role="assistant",
+            message_type="assistant_clarification",
+            title="Assistant",
+            text="I could not map these answers because there is no active clarification context.",
+            bullets=["Start a prompt first, then I can apply follow-up answers in the same conversation."],
+        )
+        return _render_dashboard(
+            request,
+            prompt="",
+            extraction=None,
+            session_id=None,
+            normalized_payload=None,
+            defaults_applied={},
+            applied_rule_codes=[],
+            warnings=[],
+            missing_fields=[],
+            clarification_items=[],
+            commit_allowed=False,
+            write_plan=None,
+            tables_touched=[],
+            ui_message="No active session context for direct clarification answers.",
+            debug_trace=debug_trace,
+            chat_messages=history,
+        )
+
     try:
         orchestration = await orchestrator.orchestrate_async(
             session,
@@ -1878,32 +2014,118 @@ async def ui_analyze_prompt(
     )
 
     if orchestration.session_id is None:
+        payload_from_extraction, extracted_normalized, extracted_clarifications, extraction_warnings = (
+            _materialize_payload_from_partial_extraction(
+                workflow_service=workflow_service,
+                session=session,
+                partial_extraction=extraction,
+            )
+        )
+        effective_warnings = list(orchestration.warnings)
+        for warning in extraction_warnings:
+            if warning not in effective_warnings:
+                effective_warnings.append(warning)
+        effective_clarification_items = clarification_items or extracted_clarifications
+
+        if payload_from_extraction is not None and not clarification_items:
+            try:
+                analyze_response = workflow_service.analyze(session, payload_from_extraction)
+                preview = workflow_service.preview(
+                    session,
+                    IntakePreviewRequest(session_id=analyze_response.session_id),
+                )
+            except Exception as exc:
+                return _render_dashboard_error(
+                    request,
+                    prompt=prompt,
+                    extraction=extracted_normalized,
+                    session_id=None,
+                    normalized_payload=normalized_payload,
+                    defaults_applied=orchestration.defaults_applied,
+                    applied_rule_codes=orchestration.applied_rule_codes,
+                    warnings=effective_warnings,
+                    missing_fields=[],
+                    clarification_items=effective_clarification_items,
+                    commit_allowed=False,
+                    write_plan=None,
+                    tables_touched=[],
+                    exception=exc,
+                    fallback_message=(
+                        "I understood the prompt but could not open the review session."
+                    ),
+                    fallback_stage="ui.analyze.bootstrap_session",
+                    debug_trace=debug_trace,
+                )
+
+            history = _append_chat_message(
+                request,
+                role="assistant",
+                message_type="assistant_preview_ready",
+                title="Assistant",
+                text="I opened the review session and generated preview.",
+                bullets=[
+                    "No business-table writes have been made yet.",
+                    *(
+                        [item.question_text for item in preview.clarification_items]
+                        if preview.clarification_items
+                        else ["Session is ready for review and approval checks."]
+                    ),
+                ],
+            )
+            return _render_dashboard(
+                request,
+                prompt=prompt,
+                extraction=extracted_normalized,
+                session_id=analyze_response.session_id,
+                normalized_payload=preview.normalized_payload.model_dump(mode="json"),
+                defaults_applied=preview.defaults_applied,
+                applied_rule_codes=preview.applied_rule_codes,
+                warnings=preview.warnings,
+                missing_fields=preview.missing_fields,
+                clarification_items=[item.model_dump(mode="json") for item in preview.clarification_items],
+                commit_allowed=preview.commit_allowed,
+                write_plan=preview.model_dump(mode="json"),
+                tables_touched=preview.tables_touched,
+                ui_message="Review session opened from extracted prompt details.",
+                debug_trace=debug_trace,
+                chat_messages=history,
+            )
+
         _set_pre_session_state(
             request,
             {
-                "extraction": extraction,
-                "clarification_items": clarification_items,
+                "extraction": extracted_normalized,
+                "clarification_items": effective_clarification_items,
             },
         )
+        clarification_bullets = [
+            str(item.get("question_text"))
+            for item in effective_clarification_items
+            if item.get("question_text")
+        ]
+        if not clarification_bullets:
+            clarification_bullets = [
+                "Please provide the required missing details to continue."
+            ]
         history = _append_chat_message(
             request,
             role="assistant",
             message_type="assistant_clarification",
             title="Assistant",
             text="I need clarification before a review session can be opened.",
-            bullets=[item.question_text for item in orchestration.clarification_items],
+            bullets=clarification_bullets,
         )
         return _render_dashboard(
             request,
             prompt=prompt,
-            extraction=extraction,
+            extraction=extracted_normalized,
             session_id=None,
             normalized_payload=normalized_payload,
             defaults_applied=orchestration.defaults_applied,
             applied_rule_codes=orchestration.applied_rule_codes,
-            warnings=orchestration.warnings,
+            warnings=effective_warnings,
             missing_fields=[],
-            clarification_items=clarification_items,
+            clarification_items=effective_clarification_items,
             commit_allowed=False,
             write_plan=None,
             ui_message="Clarification is required before a review session can be opened.",

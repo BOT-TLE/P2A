@@ -81,14 +81,28 @@
       </div>
     </div>
 
-    {% if clarification_items and session_id %}
+    {% if clarification_items %}
       <section class="clarification-stack">
         <h3>Clarifications Needed</h3>
-        <p class="muted">Answer required fields inline. Preview will regenerate without committing.</p>
-        <form method="post" action="/ui/clarify">
-          <input type="hidden" name="session_id" value="{{ session_id }}">
-          <input type="hidden" name="prompt" value="{{ prompt }}">
-          <input type="hidden" name="extraction_json" value="{{ extraction_json|e }}">
+        <p class="muted">
+          {% if session_id %}
+            Answer required fields inline. Preview will regenerate without committing.
+          {% else %}
+            Answer required details inline. A review session will open once mandatory details are available.
+          {% endif %}
+        </p>
+        <form
+          method="post"
+          action="{% if session_id %}/ui/clarify{% else %}/ui/analyze{% endif %}"
+          data-loading-message="{% if session_id %}Applying clarifications...{% else %}Applying clarifications and opening session...{% endif %}"
+        >
+          {% if session_id %}
+            <input type="hidden" name="session_id" value="{{ session_id }}">
+            <input type="hidden" name="prompt" value="{{ prompt }}">
+            <input type="hidden" name="extraction_json" value="{{ extraction_json|e }}">
+          {% else %}
+            <input type="hidden" name="prompt" value="{{ prompt }}">
+          {% endif %}
 
           {% for item in clarification_items %}
             <div class="clarification-card">
@@ -134,9 +148,9 @@
     {% endif %}
 
     <section class="composer-card">
-      <form method="post" action="/ui/analyze">
+      <form method="post" action="/ui/analyze" data-loading-message="Analyzing prompt...">
         <label for="prompt">Prompt Composer</label>
-        <textarea id="prompt" name="prompt" placeholder="Example: Chirayu is in class 10 and choose French">{{ prompt }}</textarea>
+        <textarea id="prompt" name="prompt" placeholder="Example: Chirayu is in class 10 and choose French">{{ composer_prompt }}</textarea>
         <div class="composer-actions">
           <button class="primary" type="submit">Send / Analyze</button>
           <a class="btn ghost" href="/ui/new-session">New Session</a>
@@ -305,7 +319,7 @@
       <h2>Approval and Commit</h2>
       <p class="muted">Commit executes deterministic transaction write layer only after approval.</p>
       {% if session_id %}
-        <form method="post" action="/ui/commit">
+        <form method="post" action="/ui/commit" data-loading-message="Committing approved changes...">
           <input type="hidden" name="session_id" value="{{ session_id }}">
           <input type="hidden" name="prompt" value="{{ prompt }}">
           <input type="hidden" name="extraction_json" value="{{ extraction_json|e }}">
@@ -365,6 +379,15 @@
       </section>
     {% endif %}
   </aside>
+</div>
+
+<div id="thinking_overlay" class="thinking-overlay" hidden>
+  <div class="thinking-card">
+    <div class="thinking-dots" aria-hidden="true">
+      <span></span><span></span><span></span>
+    </div>
+    <p id="thinking_text">Working on your request...</p>
+  </div>
 </div>
 
 <script>
@@ -435,7 +458,12 @@
         }
       };
       const storedValue = window.localStorage.getItem(key);
-      applyInspectorState(storedValue === "1");
+      if (storedValue === null) {
+        applyInspectorState(true);
+        window.localStorage.setItem(key, "1");
+      } else {
+        applyInspectorState(storedValue === "1");
+      }
 
       inspectorButton.addEventListener("click", () => {
         const hidden = !reviewPanel.classList.contains("is-hidden");
@@ -443,6 +471,23 @@
         window.localStorage.setItem(key, hidden ? "1" : "0");
       });
     }
+
+    const overlay = document.getElementById("thinking_overlay");
+    const overlayText = document.getElementById("thinking_text");
+    const showThinking = (text) => {
+      if (!overlay || !overlayText) return;
+      overlayText.textContent = text || "Working on your request...";
+      overlay.hidden = false;
+      document.body.classList.add("is-loading");
+    };
+
+    const loadingForms = Array.from(document.querySelectorAll("form[data-loading-message]"));
+    loadingForms.forEach((form) => {
+      form.addEventListener("submit", () => {
+        const message = form.getAttribute("data-loading-message") || "Working on your request...";
+        showThinking(message);
+      });
+    });
   })();
 </script>
 {% endblock %}
