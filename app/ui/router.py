@@ -1196,11 +1196,13 @@ def _render_dashboard(
         _set_active_session_id(request, None)
     else:
         _set_active_session_id(request, session_id)
-    return templates.TemplateResponse(
+    response = templates.TemplateResponse(
         request=request,
         name="ui/dashboard.html",
         context=context,
     )
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 def _render_dashboard_error(
@@ -1313,11 +1315,13 @@ def ui_login_page(request: Request) -> Response:
     if _is_authenticated(request):
         return RedirectResponse(url="/ui", status_code=status.HTTP_303_SEE_OTHER)
 
-    return templates.TemplateResponse(
+    response = templates.TemplateResponse(
         request=request,
         name="ui/login.html",
         context={"request": request, "error": None},
     )
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @router.post("/login", response_class=HTMLResponse)
@@ -1340,12 +1344,14 @@ async def ui_login_submit(
         _clear_ui_conversation_state(request)
         return RedirectResponse(url="/ui", status_code=status.HTTP_303_SEE_OTHER)
 
-    return templates.TemplateResponse(
+    response = templates.TemplateResponse(
         request=request,
         name="ui/login.html",
         context={"request": request, "error": "Invalid username or password."},
         status_code=status.HTTP_401_UNAUTHORIZED,
     )
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @router.get("/logout")
@@ -1379,11 +1385,13 @@ def ui_dashboard(request: Request) -> Response:
 
     snapshot = _load_dashboard_snapshot(request)
     if snapshot is None:
-        return templates.TemplateResponse(
+        response = templates.TemplateResponse(
             request=request,
             name="ui/dashboard.html",
             context=_base_dashboard_context(request),
         )
+        response.headers["Cache-Control"] = "no-store"
+        return response
 
     session_id: UUID | None = None
     raw_session_id = snapshot.get("session_id")

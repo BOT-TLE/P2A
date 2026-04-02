@@ -497,6 +497,7 @@
     const overlayDismiss = document.getElementById("thinking_dismiss");
     let overlayHintTimer = null;
     let overlayDismissTimer = null;
+    let overlayForceHideTimer = null;
 
     const clearOverlayTimers = () => {
       if (overlayHintTimer) {
@@ -506,6 +507,10 @@
       if (overlayDismissTimer) {
         window.clearTimeout(overlayDismissTimer);
         overlayDismissTimer = null;
+      }
+      if (overlayForceHideTimer) {
+        window.clearTimeout(overlayForceHideTimer);
+        overlayForceHideTimer = null;
       }
     };
 
@@ -544,6 +549,11 @@
           overlayDismiss.hidden = false;
         }
       }, 25000);
+      overlayForceHideTimer = window.setTimeout(() => {
+        if (!overlay.hidden) {
+          hideThinking();
+        }
+      }, 45000);
     };
 
     const loadingForms = Array.from(document.querySelectorAll("form[data-loading-message]"));
@@ -558,7 +568,19 @@
       overlayDismiss.addEventListener("click", hideThinking);
     }
 
+    hideThinking();
+
     window.addEventListener("pageshow", () => {
+      hideThinking();
+    });
+
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) {
+        hideThinking();
+      }
+    });
+
+    window.addEventListener("focus", () => {
       hideThinking();
     });
 

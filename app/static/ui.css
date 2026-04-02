@@ -41,9 +41,49 @@ body {
   color: var(--text-main);
   font-family: "Manrope", "Segoe UI", sans-serif;
   background:
-    radial-gradient(900px 350px at 18% -20%, #ffe9ee 0%, transparent 70%),
-    radial-gradient(700px 280px at 84% -18%, #f8d8de 0%, transparent 72%),
-    linear-gradient(180deg, #fffcfd 0%, var(--bg) 100%);
+    radial-gradient(900px 320px at 14% -22%, rgba(183, 24, 43, 0.22) 0%, transparent 72%),
+    radial-gradient(760px 360px at 92% -18%, rgba(10, 10, 14, 0.22) 0%, transparent 74%),
+    radial-gradient(700px 320px at 50% 124%, rgba(183, 24, 43, 0.14) 0%, transparent 76%),
+    linear-gradient(180deg, #fffefe 0%, #f6f1f3 100%);
+  position: relative;
+  overflow-x: hidden;
+}
+
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: -2;
+  background:
+    linear-gradient(130deg, rgba(17, 14, 18, 0.92) 0%, rgba(32, 17, 21, 0.86) 22%, rgba(255, 255, 255, 0) 46%),
+    linear-gradient(305deg, rgba(170, 22, 40, 0.13) 0%, rgba(255, 255, 255, 0) 58%),
+    radial-gradient(520px 220px at 82% 9%, rgba(183, 24, 43, 0.22) 0%, rgba(255, 255, 255, 0) 70%);
+  opacity: 0.22;
+}
+
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: -1;
+  background-image:
+    repeating-linear-gradient(
+      135deg,
+      rgba(183, 24, 43, 0.05) 0px,
+      rgba(183, 24, 43, 0.05) 1px,
+      rgba(255, 255, 255, 0) 1px,
+      rgba(255, 255, 255, 0) 9px
+    ),
+    repeating-linear-gradient(
+      45deg,
+      rgba(15, 12, 16, 0.04) 0px,
+      rgba(15, 12, 16, 0.04) 1px,
+      rgba(255, 255, 255, 0) 1px,
+      rgba(255, 255, 255, 0) 11px
+    );
+  opacity: 0.42;
 }
 
 body.is-loading {
