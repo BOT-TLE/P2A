@@ -12,6 +12,7 @@ Current scope includes:
 - pytest suites for unit, integration, and end-to-end QA
 
 ## Documentation Index
+- [team-handoff.md](team-handoff.md)
 - [architecture.md](architecture.md)
 - [schema.md](schema.md)
 - [seed-data.md](seed-data.md)
