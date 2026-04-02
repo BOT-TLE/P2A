@@ -20,6 +20,8 @@ class Settings(BaseSettings):
     azure_openai_base_url: str | None = None
     azure_openai_model: str | None = None
     azure_openai_api_version: str | None = None
+    azure_openai_timeout_seconds: float = 30.0
+    ui_orchestration_timeout_seconds: float = 45.0
     local_ui_username: str = "admin"
     local_ui_password: str = "admin123"
     ui_session_secret: str = "local-ui-session-secret-change-me"

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import re
 
 import pytest
@@ -9,6 +10,8 @@ from fastapi.testclient import TestClient
 from sqlmodel import Session, select
 
 import app.ui.router as ui_router_module
+from app.core.config import get_settings
+from app.main import app
 from app.models.transactional import Enrollment, EnrollmentSubject, Student
 from app.schemas.enrollment_decision import DecisionClarificationItem, StudentIntakePayload
 from app.schemas.nl_orchestration import (
@@ -709,3 +712,43 @@ def test_ui_commit_failure_is_rendered_gracefully(
     assert "Simulated commit transaction failure for test." in response.text
     assert "No business-table writes were performed." in response.text
     assert "Internal server error." not in response.text
+
+
+def test_ui_analyze_timeout_renders_friendly_error(
+    api_client: TestClient,
+    monkeypatch,
+) -> None:
+    """LLM/orchestration timeout should return a friendly recoverable UI error panel."""
+
+    class _SlowOrchestrator:
+        async def orchestrate_async(
+            self,
+            db_session: Session,
+            request: NaturalLanguageIntakeRequest,
+        ) -> NaturalLanguageIntakeResponse:
+            await asyncio.sleep(0.08)
+            return NaturalLanguageIntakeResponse(
+                extraction=StudentIntakeExtraction(),
+                commit_allowed=False,
+                committed=False,
+                message="slow",
+            )
+
+    patched_settings = get_settings().model_copy(
+        update={"ui_orchestration_timeout_seconds": 0.01}
+    )
+    app.dependency_overrides[get_settings] = lambda: patched_settings
+    monkeypatch.setattr(ui_router_module, "_build_orchestrator", lambda: _SlowOrchestrator())
+    try:
+        _login(api_client)
+        response = api_client.post(
+            "/ui/analyze",
+            data={"prompt": "Ravi is in class 6"},
+        )
+    finally:
+        app.dependency_overrides.pop(get_settings, None)
+
+    assert response.status_code == 200
+    assert "Review Flow Error" in response.text
+    assert "Analysis timed out while contacting the extraction/orchestration model." in response.text
+    assert "No business-table writes were performed." in response.text

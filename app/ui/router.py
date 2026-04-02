@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
@@ -52,6 +53,20 @@ def _build_orchestrator() -> NaturalLanguageOrchestrator:
     """Build NL orchestrator instance for UI prompt analysis."""
 
     return NaturalLanguageOrchestrator()
+
+
+async def _extract_follow_up_with_timeout(
+    *,
+    orchestrator: NaturalLanguageOrchestrator,
+    prompt: str,
+    timeout_seconds: float,
+) -> StudentIntakeExtraction:
+    """Run extraction in a worker thread with timeout to avoid hung UI requests."""
+
+    return await asyncio.wait_for(
+        asyncio.to_thread(orchestrator.extraction_service.extract, prompt),
+        timeout=timeout_seconds,
+    )
 
 
 def _is_authenticated(request: Request) -> bool:
@@ -1456,6 +1471,7 @@ def ui_new_session(request: Request) -> Response:
 async def ui_analyze_prompt(
     request: Request,
     session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
 ) -> Response:
     """Analyze natural-language prompt without committing business tables."""
 
@@ -1551,7 +1567,11 @@ async def ui_analyze_prompt(
             extraction_answers: dict[str, Any] = {}
             extracted_follow_up: StudentIntakeExtraction | None = None
             try:
-                extracted_follow_up = orchestrator.extraction_service.extract(prompt)
+                extracted_follow_up = await _extract_follow_up_with_timeout(
+                    orchestrator=orchestrator,
+                    prompt=prompt,
+                    timeout_seconds=settings.ui_orchestration_timeout_seconds,
+                )
                 extraction_answers = _derive_answers_from_extraction(
                     prompt=prompt,
                     extraction=extracted_follow_up,
@@ -1746,7 +1766,11 @@ async def ui_analyze_prompt(
         extracted_follow_up: StudentIntakeExtraction | None = None
         extraction_answers: dict[str, Any] = {}
         try:
-            extracted_follow_up = orchestrator.extraction_service.extract(prompt)
+            extracted_follow_up = await _extract_follow_up_with_timeout(
+                orchestrator=orchestrator,
+                prompt=prompt,
+                timeout_seconds=settings.ui_orchestration_timeout_seconds,
+            )
             extraction_answers = _derive_answers_from_extraction(
                 prompt=prompt,
                 extraction=extracted_follow_up,
@@ -1946,9 +1970,35 @@ async def ui_analyze_prompt(
         )
 
     try:
-        orchestration = await orchestrator.orchestrate_async(
-            session,
-            NaturalLanguageIntakeRequest(prompt=prompt, auto_commit=False),
+        orchestration = await asyncio.wait_for(
+            orchestrator.orchestrate_async(
+                session,
+                NaturalLanguageIntakeRequest(prompt=prompt, auto_commit=False),
+            ),
+            timeout=settings.ui_orchestration_timeout_seconds,
+        )
+    except TimeoutError as exc:
+        return _render_dashboard_error(
+            request,
+            prompt=prompt,
+            extraction=None,
+            session_id=None,
+            normalized_payload=None,
+            defaults_applied={},
+            applied_rule_codes=[],
+            warnings=[],
+            missing_fields=[],
+            clarification_items=[],
+            commit_allowed=False,
+            write_plan=None,
+            tables_touched=[],
+            exception=exc,
+            fallback_message=(
+                "Analysis timed out while contacting the extraction/orchestration model. "
+                "No business-table writes were performed."
+            ),
+            fallback_stage="ui.analyze.timeout",
+            debug_trace=debug_trace,
         )
     except Exception as exc:
         return _render_dashboard_error(

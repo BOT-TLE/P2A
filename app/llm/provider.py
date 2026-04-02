@@ -1,6 +1,6 @@
 """Azure OpenAI provider layer for Instructor and PydanticAI integrations."""
 
-from openai import OpenAI
+from openai import AsyncOpenAI, OpenAI
 from pydantic_ai.models.openai import OpenAIModel
 from pydantic_ai.providers.openai import OpenAIProvider
 
@@ -31,6 +31,7 @@ class AzureOpenAIProvider:
         return OpenAI(
             api_key=self.settings.azure_openai_api_key,
             base_url=self.settings.azure_openai_base_url,
+            timeout=self.settings.azure_openai_timeout_seconds,
         )
 
     def build_pydantic_ai_model(self) -> OpenAIModel:
@@ -40,7 +41,10 @@ class AzureOpenAIProvider:
         assert self.settings.azure_openai_base_url is not None
 
         provider = OpenAIProvider(
-            base_url=self.settings.azure_openai_base_url,
-            api_key=self.settings.azure_openai_api_key,
+            openai_client=AsyncOpenAI(
+                api_key=self.settings.azure_openai_api_key,
+                base_url=self.settings.azure_openai_base_url,
+                timeout=self.settings.azure_openai_timeout_seconds,
+            ),
         )
         return OpenAIModel(self.model_name, provider=provider)

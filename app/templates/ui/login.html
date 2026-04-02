@@ -2,7 +2,25 @@
 {% block content %}
 <section class="login-layout">
   <div class="login-card">
-    <h1>Local Review UI Login</h1>
+    <div class="brand-head">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 72 72" role="img">
+          <defs>
+            <linearGradient id="loginMarkStroke" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#ff5656" />
+              <stop offset="100%" stop-color="#7a0d0d" />
+            </linearGradient>
+          </defs>
+          <circle cx="36" cy="36" r="30" fill="#0c0c10" stroke="url(#loginMarkStroke)" stroke-width="3" />
+          <path d="M20 40 L31 27 L41 35 L52 23" fill="none" stroke="#ffffff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" />
+          <circle cx="52" cy="23" r="4" fill="#ff5656" />
+        </svg>
+      </div>
+      <div>
+        <p class="eyebrow">Local Review Access</p>
+        <h1>Veridian Intake Copilot</h1>
+      </div>
+    </div>
     <p class="muted">Local test authentication only. This is not production security.</p>
     {% if error %}
       <section class="alert-card danger">

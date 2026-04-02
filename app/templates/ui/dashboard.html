@@ -2,8 +2,25 @@
 {% block content %}
 <header class="ui-topbar">
   <div class="brand">
-    <p class="eyebrow">Phase 7 Review Layer</p>
-    <h1>Student Intake Review Chat</h1>
+    <div class="brand-head">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 72 72" role="img">
+          <defs>
+            <linearGradient id="markStroke" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#ff5656" />
+              <stop offset="100%" stop-color="#7a0d0d" />
+            </linearGradient>
+          </defs>
+          <circle cx="36" cy="36" r="30" fill="#0c0c10" stroke="url(#markStroke)" stroke-width="3" />
+          <path d="M20 40 L31 27 L41 35 L52 23" fill="none" stroke="#ffffff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" />
+          <circle cx="52" cy="23" r="4" fill="#ff5656" />
+        </svg>
+      </div>
+      <div>
+        <p class="eyebrow">Phase 7 Review Layer</p>
+        <h1>Veridian Intake Copilot</h1>
+      </div>
+    </div>
     <p class="muted">Preview-first local review interface. Business tables are written only after approval and commit.</p>
   </div>
   <div class="topbar-meta">
@@ -387,6 +404,8 @@
       <span></span><span></span><span></span>
     </div>
     <p id="thinking_text">Working on your request...</p>
+    <p id="thinking_hint" class="thinking-hint" hidden>This is taking longer than expected. No business tables are written during analyze.</p>
+    <button id="thinking_dismiss" class="ghost tiny" type="button" hidden>Hide overlay and continue waiting</button>
   </div>
 </div>
 
@@ -474,11 +493,57 @@
 
     const overlay = document.getElementById("thinking_overlay");
     const overlayText = document.getElementById("thinking_text");
+    const overlayHint = document.getElementById("thinking_hint");
+    const overlayDismiss = document.getElementById("thinking_dismiss");
+    let overlayHintTimer = null;
+    let overlayDismissTimer = null;
+
+    const clearOverlayTimers = () => {
+      if (overlayHintTimer) {
+        window.clearTimeout(overlayHintTimer);
+        overlayHintTimer = null;
+      }
+      if (overlayDismissTimer) {
+        window.clearTimeout(overlayDismissTimer);
+        overlayDismissTimer = null;
+      }
+    };
+
+    const hideThinking = () => {
+      if (!overlay) return;
+      clearOverlayTimers();
+      overlay.hidden = true;
+      if (overlayHint) {
+        overlayHint.hidden = true;
+      }
+      if (overlayDismiss) {
+        overlayDismiss.hidden = true;
+      }
+      document.body.classList.remove("is-loading");
+    };
+
     const showThinking = (text) => {
       if (!overlay || !overlayText) return;
+      clearOverlayTimers();
       overlayText.textContent = text || "Working on your request...";
+      if (overlayHint) {
+        overlayHint.hidden = true;
+      }
+      if (overlayDismiss) {
+        overlayDismiss.hidden = true;
+      }
       overlay.hidden = false;
       document.body.classList.add("is-loading");
+      overlayHintTimer = window.setTimeout(() => {
+        if (overlayHint && !overlay.hidden) {
+          overlayHint.hidden = false;
+        }
+      }, 12000);
+      overlayDismissTimer = window.setTimeout(() => {
+        if (overlayDismiss && !overlay.hidden) {
+          overlayDismiss.hidden = false;
+        }
+      }, 25000);
     };
 
     const loadingForms = Array.from(document.querySelectorAll("form[data-loading-message]"));
@@ -487,6 +552,19 @@
         const message = form.getAttribute("data-loading-message") || "Working on your request...";
         showThinking(message);
       });
+    });
+
+    if (overlayDismiss) {
+      overlayDismiss.addEventListener("click", hideThinking);
+    }
+
+    window.addEventListener("pageshow", () => {
+      hideThinking();
+    });
+
+    window.addEventListener("beforeunload", () => {
+      clearOverlayTimers();
+      document.body.classList.remove("is-loading");
     });
   })();
 </script>
