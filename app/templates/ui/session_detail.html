@@ -1,0 +1,75 @@
+{% extends "ui/base.html" %}
+{% block content %}
+<header class="ui-topbar">
+  <div class="brand">
+    <h1>Session Detail</h1>
+    <p class="muted">Read-only audit/session inspection view.</p>
+  </div>
+  <div class="topbar-meta">
+    <a class="btn ghost" href="/ui">Back To Chat</a>
+    <a class="btn" href="/ui/sessions">Back To Sessions</a>
+    <form method="post" action="/ui/logout">
+      <button type="submit">Logout</button>
+    </form>
+  </div>
+</header>
+
+<section class="panel">
+  {% if not session_found %}
+    <div class="error">Session <code>{{ session_id }}</code> not found.</div>
+  {% else %}
+    <h2>Session {{ session_id }}</h2>
+    <p>
+      <span class="status-pill neutral">{{ session.status.value }}</span>
+      <span class="muted">review status: {{ review_status }}</span>
+    </p>
+    <table class="kv-table">
+      <tr><th>session_key</th><td>{{ session.session_key }}</td></tr>
+      <tr><th>created_at</th><td>{{ session.created_at }}</td></tr>
+      <tr><th>updated_at</th><td>{{ session.updated_at }}</td></tr>
+      <tr><th>started_at</th><td>{{ session.started_at }}</td></tr>
+      <tr><th>completed_at</th><td>{{ session.completed_at }}</td></tr>
+    </table>
+
+    <h3>Clarification Items</h3>
+    {% if clarification_items %}
+      <table class="kv-table">
+        <thead>
+          <tr>
+            <th>Field</th>
+            <th>Question</th>
+            <th>Status</th>
+            <th>Allowed</th>
+            <th>Default</th>
+            <th>Answered</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for item in clarification_items %}
+            <tr>
+              <td><code>{{ item.field_key }}</code></td>
+              <td>{{ item.question_text }}</td>
+              <td>{{ item.status.value }}</td>
+              <td>{{ item.allowed_options }}</td>
+              <td>{{ item.default_value }}</td>
+              <td>{{ item.answered_value }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <p class="muted">No clarification items recorded for this session.</p>
+    {% endif %}
+
+    <details open>
+      <summary>Raw Input Payload</summary>
+      <pre>{{ raw_payload | tojson(indent=2) if raw_payload is mapping else raw_payload }}</pre>
+    </details>
+
+    <details>
+      <summary>Normalized/Audit Payload</summary>
+      <pre>{{ normalized_payload | tojson(indent=2) if normalized_payload is mapping else normalized_payload }}</pre>
+    </details>
+  {% endif %}
+</section>
+{% endblock %}

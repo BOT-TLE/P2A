@@ -1,0 +1,26 @@
+{% extends "ui/base.html" %}
+{% block content %}
+<section class="login-layout">
+  <div class="login-card">
+    <h1>Local Review UI Login</h1>
+    <p class="muted">Local test authentication only. This is not production security.</p>
+    {% if error %}
+      <section class="alert-card danger">
+        <strong>Login failed</strong>
+        <p>{{ error }}</p>
+      </section>
+    {% endif %}
+    <form method="post" action="/ui/login" class="login-grid">
+      <div>
+        <label for="username">Username</label>
+        <input id="username" name="username" type="text" autocomplete="username" required>
+      </div>
+      <div>
+        <label for="password">Password</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required>
+      </div>
+      <button class="primary" type="submit">Sign In</button>
+    </form>
+  </div>
+</section>
+{% endblock %}

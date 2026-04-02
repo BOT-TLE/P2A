@@ -1,0 +1,448 @@
+{% extends "ui/base.html" %}
+{% block content %}
+<header class="ui-topbar">
+  <div class="brand">
+    <p class="eyebrow">Phase 7 Review Layer</p>
+    <h1>Student Intake Review Chat</h1>
+    <p class="muted">Preview-first local review interface. Business tables are written only after approval and commit.</p>
+  </div>
+  <div class="topbar-meta">
+    <div class="session-chip">
+      <span class="muted">Session</span>
+      <code>{{ session_id or "not started" }}</code>
+    </div>
+    <span class="status-pill {{ status_tone }}">{{ status_label }}</span>
+    <button id="toggle_inspector" class="ghost" type="button">Toggle Inspector</button>
+    <a class="btn ghost" href="/ui/sessions">Recent Sessions</a>
+    <form method="post" action="/ui/logout">
+      <button type="submit">Logout</button>
+    </form>
+  </div>
+</header>
+
+{% if ui_error_panel %}
+  <section class="alert-card danger">
+    <h2>{{ ui_error_panel.title }}</h2>
+    <p>{{ ui_error_panel.message }}</p>
+    <ul>
+      <li><strong>Failed Step:</strong> <code>{{ ui_error_panel.stage }}</code></li>
+      <li><strong>Session ID:</strong> {{ ui_error_panel.session_id or "not available" }}</li>
+      <li><strong>Business Writes:</strong> {{ ui_error_panel.business_writes }}</li>
+      <li><strong>Retry Safe:</strong> {{ ui_error_panel.retry_safe }}</li>
+      <li><strong>Next Action:</strong> {{ ui_error_panel.next_action }}</li>
+    </ul>
+  </section>
+{% endif %}
+
+<div class="chat-layout">
+  <section class="chat-column">
+    <div class="thread-card">
+      <div class="thread-head">
+        <div>
+          <h2>Conversation</h2>
+          <span class="muted">Analyze, clarify, preview, approve, commit.</span>
+        </div>
+        <div class="thread-filters" role="tablist" aria-label="Message filters">
+          <button class="msg-filter active" type="button" data-filter="all">All</button>
+          <button class="msg-filter" type="button" data-filter="assistant_warning">Warnings</button>
+          <button class="msg-filter" type="button" data-filter="assistant_clarification">Clarifications</button>
+        </div>
+      </div>
+
+      <div id="thread_messages" class="thread-messages">
+        {% if chat_messages %}
+          {% for message in chat_messages %}
+            <article
+              class="bubble {{ message.role }} {{ message.type }}"
+              data-role="{{ message.role }}"
+              data-message-type="{{ message.type }}"
+            >
+              <div class="bubble-meta">{{ message.title }}</div>
+              <p>{{ message.text }}</p>
+              {% if message.bullets %}
+                <ul>
+                  {% for bullet in message.bullets %}
+                    <li>{{ bullet }}</li>
+                  {% endfor %}
+                </ul>
+              {% endif %}
+            </article>
+          {% endfor %}
+        {% else %}
+          <article class="bubble assistant system_status" data-role="assistant" data-message-type="system_status">
+            <div class="bubble-meta">Assistant</div>
+            <p>Start by entering a natural-language prompt. I will extract structured details, run deterministic rules, and prepare a safe preview.</p>
+            <ul>
+              <li>No business-table writes have been made yet.</li>
+              <li>Commit is gated behind manual approval.</li>
+            </ul>
+          </article>
+        {% endif %}
+      </div>
+    </div>
+
+    {% if clarification_items and session_id %}
+      <section class="clarification-stack">
+        <h3>Clarifications Needed</h3>
+        <p class="muted">Answer required fields inline. Preview will regenerate without committing.</p>
+        <form method="post" action="/ui/clarify">
+          <input type="hidden" name="session_id" value="{{ session_id }}">
+          <input type="hidden" name="prompt" value="{{ prompt }}">
+          <input type="hidden" name="extraction_json" value="{{ extraction_json|e }}">
+
+          {% for item in clarification_items %}
+            <div class="clarification-card">
+              <div class="clarification-head">
+                <span class="field">{{ item.field_key }}</span>
+                {% if item.default_value is not none %}
+                  <span class="default-pill">Default: {{ item.default_value }}</span>
+                {% endif %}
+              </div>
+              <p>{{ item.question_text }}</p>
+
+              {% if item.allowed_options and item.allowed_options|length <= 3 %}
+                <div class="option-group">
+                  {% for option in item.allowed_options %}
+                    <label>
+                      <input
+                        type="radio"
+                        name="answer__{{ item.field_key }}"
+                        value="{{ option }}"
+                        {% if item.default_value == option %}checked{% endif %}
+                      >
+                      {{ option }}
+                    </label>
+                  {% endfor %}
+                </div>
+              {% elif item.allowed_options %}
+                <select name="answer__{{ item.field_key }}">
+                  <option value="">-- select --</option>
+                  {% for option in item.allowed_options %}
+                    <option value="{{ option }}" {% if item.default_value == option %}selected{% endif %}>
+                      {{ option }}
+                    </option>
+                  {% endfor %}
+                </select>
+              {% else %}
+                <input type="text" name="answer__{{ item.field_key }}" value="{{ item.default_value or '' }}">
+              {% endif %}
+            </div>
+          {% endfor %}
+          <button class="primary" type="submit">Apply Clarifications</button>
+        </form>
+      </section>
+    {% endif %}
+
+    <section class="composer-card">
+      <form method="post" action="/ui/analyze">
+        <label for="prompt">Prompt Composer</label>
+        <textarea id="prompt" name="prompt" placeholder="Example: Chirayu is in class 10 and choose French">{{ prompt }}</textarea>
+        <div class="composer-actions">
+          <button class="primary" type="submit">Send / Analyze</button>
+          <a class="btn ghost" href="/ui/new-session">New Session</a>
+        </div>
+      </form>
+    </section>
+  </section>
+
+  <aside id="review_panel" class="review-column">
+    <section class="panel panel-summary">
+      <h2>Session Summary</h2>
+      <ul class="summary-list">
+        <li><span>Session ID</span><code>{{ session_id or "not started" }}</code></li>
+        <li><span>Status</span><span class="status-pill {{ status_tone }}">{{ status_label }}</span></li>
+        <li><span>Commit Eligibility</span>
+          {% if commit_ready %}
+            <span class="status-pill good">Ready</span>
+          {% else %}
+            <span class="status-pill warn">Blocked</span>
+          {% endif %}
+        </li>
+      </ul>
+      <p class="muted">Preview only. No business-table writes occur during analyze or clarify.</p>
+    </section>
+
+    <section class="panel">
+      <details class="inspector-details">
+        <summary>Extracted Structured Data</summary>
+        {% if extraction %}
+          <table class="kv-table compact">
+            <tr><th>student_name</th><td>{{ extraction.student_name }}</td></tr>
+            <tr><th>grade</th><td>{{ extraction.grade }}</td></tr>
+            <tr><th>academic_year_code</th><td>{{ extraction.academic_year_code }}</td></tr>
+            <tr><th>writing_instrument</th><td>{{ extraction.writing_instrument }}</td></tr>
+            <tr><th>stream_code</th><td>{{ extraction.stream_code }}</td></tr>
+            <tr><th>elective_choices</th><td>{{ extraction.elective_choices }}</td></tr>
+            <tr><th>confidence</th><td>{{ extraction.confidence }}</td></tr>
+          </table>
+        {% else %}
+          <p class="muted">No extraction yet.</p>
+        {% endif %}
+      </details>
+    </section>
+
+    <section class="panel">
+      <details class="inspector-details">
+        <summary>Normalized Data</summary>
+        {% if normalized_payload %}
+          <table class="kv-table compact">
+            <tr><th>student_name</th><td>{{ normalized_payload.student_name }}</td></tr>
+            <tr><th>grade</th><td>{{ normalized_payload.grade }}</td></tr>
+            <tr><th>academic_year_code</th><td>{{ normalized_payload.academic_year_code }}</td></tr>
+            <tr><th>writing_instrument</th><td>{{ normalized_payload.writing_instrument }}</td></tr>
+            <tr><th>stream_code</th><td>{{ normalized_payload.stream_code }}</td></tr>
+            <tr><th>elective_choices</th><td>{{ normalized_payload.elective_choices }}</td></tr>
+          </table>
+        {% else %}
+          <p class="muted">No normalized payload available.</p>
+        {% endif %}
+      </details>
+    </section>
+
+    <section class="panel">
+      <details class="inspector-details">
+        <summary>Rules and Validation</summary>
+      <h3>Rules Triggered</h3>
+      {% if applied_rule_codes %}
+        <div class="chip-row">
+          {% for code in applied_rule_codes %}
+            <span class="chip">{{ code }}</span>
+          {% endfor %}
+        </div>
+      {% else %}
+        <p class="muted">No rule codes yet.</p>
+      {% endif %}
+
+      <h3>Defaults Applied</h3>
+      {% if defaults_applied %}
+        <div class="chip-row">
+          {% for key, value in defaults_applied.items() %}
+            <span class="chip good">{{ key }}={{ value }}</span>
+          {% endfor %}
+        </div>
+      {% else %}
+        <p class="muted">No defaults applied.</p>
+      {% endif %}
+
+      <h3>Warnings</h3>
+      {% if warnings %}
+        <ul class="state-list warn">
+          {% for warning in warnings %}
+            <li>{{ warning }}</li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p class="muted">No warnings.</p>
+      {% endif %}
+
+      <h3>Missing Fields</h3>
+      {% if missing_fields %}
+        <ul class="state-list danger">
+          {% for field in missing_fields %}
+            <li>{{ field }}</li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p class="muted">No required fields missing.</p>
+      {% endif %}
+      </details>
+    </section>
+
+    <section class="panel">
+      <details class="inspector-details" open>
+      <summary>Proposed DB Changes</summary>
+      <p class="muted">Grouped write plan preview. Still read-only until approval and commit.</p>
+      {% if grouped_table_plans %}
+        {% for group in grouped_table_plans %}
+          <div class="plan-group">
+            <h3>{{ group.name }}</h3>
+            {% for plan in group.plans %}
+              <article class="plan-card">
+                <div class="plan-meta">
+                  <code>{{ plan.table_name }}</code>
+                  <span class="op-pill op-{{ plan.operation|replace('+', '-') }}">{{ plan.operation }}</span>
+                </div>
+                <p class="muted">Key: {{ plan.key_identifier or "n/a" }}</p>
+
+                {% if plan.field_changes %}
+                  <ul class="changes">
+                    {% for change in plan.field_changes %}
+                      <li>
+                        <strong>{{ change.field_name }}</strong>
+                        <span class="before">{{ change.before }}</span>
+                        <span class="arrow">&rarr;</span>
+                        <span class="after">{{ change.after }}</span>
+                      </li>
+                    {% endfor %}
+                  </ul>
+                {% endif %}
+
+                {% if plan.notes %}
+                  <ul class="notes">
+                    {% for note in plan.notes %}
+                      <li>{{ note }}</li>
+                    {% endfor %}
+                  </ul>
+                {% endif %}
+              </article>
+            {% endfor %}
+          </div>
+        {% endfor %}
+      {% else %}
+        <p class="muted">No preview yet.</p>
+      {% endif %}
+
+      {% if write_plan %}
+        <details>
+          <summary>Raw Preview JSON</summary>
+          <pre>{{ write_plan | tojson(indent=2) }}</pre>
+        </details>
+      {% endif %}
+      </details>
+    </section>
+
+    <section class="panel approval-panel">
+      <h2>Approval and Commit</h2>
+      <p class="muted">Commit executes deterministic transaction write layer only after approval.</p>
+      {% if session_id %}
+        <form method="post" action="/ui/commit">
+          <input type="hidden" name="session_id" value="{{ session_id }}">
+          <input type="hidden" name="prompt" value="{{ prompt }}">
+          <input type="hidden" name="extraction_json" value="{{ extraction_json|e }}">
+          <label class="approve-check">
+            <input id="approval_confirmed" type="checkbox" name="approval_confirmed">
+            I reviewed the proposed changes and approve writing to the database.
+          </label>
+          <button
+            id="commit_button"
+            class="primary"
+            type="submit"
+            data-commit-allowed="{{ 'true' if commit_ready else 'false' }}"
+            {% if not commit_ready %}disabled{% endif %}
+          >
+            Approve and Commit
+          </button>
+        </form>
+      {% else %}
+        <p class="muted">Analyze a prompt to open a session.</p>
+      {% endif %}
+
+      {% if commit_result %}
+        <div class="commit-result">
+          {% if commit_result.committed %}
+            <span class="status-pill good">Commit Success</span>
+          {% else %}
+            <span class="status-pill danger">Commit Blocked</span>
+          {% endif %}
+          <table class="kv-table compact">
+            <tr><th>session_id</th><td>{{ commit_result.session_id }}</td></tr>
+            <tr><th>student_id</th><td>{{ commit_result.student_id }}</td></tr>
+            <tr><th>enrollment_id</th><td>{{ commit_result.enrollment_id }}</td></tr>
+            <tr><th>subject_ids</th><td>{{ commit_result.subject_ids }}</td></tr>
+          </table>
+          <div class="commit-actions">
+            <a class="btn ghost" href="/ui/new-session">Start New Review</a>
+            <a class="btn ghost" href="/ui/sessions">Open Sessions</a>
+          </div>
+        </div>
+      {% endif %}
+    </section>
+
+    {% if debug_enabled %}
+      <section class="panel debug-panel">
+        <h2>Debug Diagnostics</h2>
+        <p class="muted">Debug mode is enabled for local troubleshooting.</p>
+        <details>
+          <summary>Trace events</summary>
+          <pre>{{ debug_trace | tojson(indent=2) }}</pre>
+        </details>
+        {% if commit_result %}
+          <details>
+            <summary>Commit JSON</summary>
+            <pre>{{ commit_result | tojson(indent=2) }}</pre>
+          </details>
+        {% endif %}
+      </section>
+    {% endif %}
+  </aside>
+</div>
+
+<script>
+  (function () {
+    const approvalCheckbox = document.getElementById("approval_confirmed");
+    const commitButton = document.getElementById("commit_button");
+    if (approvalCheckbox && commitButton) {
+      const commitAllowed = commitButton.dataset.commitAllowed === "true";
+      const syncState = () => {
+        if (!commitAllowed) {
+          commitButton.disabled = true;
+          return;
+        }
+        commitButton.disabled = !approvalCheckbox.checked;
+      };
+      approvalCheckbox.addEventListener("change", syncState);
+      syncState();
+    }
+
+    const thread = document.getElementById("thread_messages");
+    if (thread) {
+      thread.scrollTop = thread.scrollHeight;
+    }
+
+    const filterButtons = Array.from(document.querySelectorAll(".msg-filter"));
+    const bubbles = Array.from(document.querySelectorAll(".thread-messages .bubble"));
+    const applyFilter = (filterType) => {
+      bubbles.forEach((bubble) => {
+        if (filterType === "all") {
+          bubble.classList.remove("bubble-hidden");
+          return;
+        }
+        const bubbleType = bubble.getAttribute("data-message-type");
+        bubble.classList.toggle("bubble-hidden", bubbleType !== filterType);
+      });
+    };
+
+    filterButtons.forEach((button) => {
+      button.addEventListener("click", () => {
+        filterButtons.forEach((candidate) => candidate.classList.remove("active"));
+        button.classList.add("active");
+        applyFilter(button.dataset.filter || "all");
+      });
+    });
+
+    const promptInput = document.getElementById("prompt");
+    if (promptInput) {
+      promptInput.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+          event.preventDefault();
+          const form = promptInput.closest("form");
+          if (form) {
+            form.submit();
+          }
+        }
+      });
+    }
+
+    const inspectorButton = document.getElementById("toggle_inspector");
+    const reviewPanel = document.getElementById("review_panel");
+    const layout = document.querySelector(".chat-layout");
+    if (inspectorButton && reviewPanel) {
+      const key = "ui.inspector.hidden";
+      const applyInspectorState = (hidden) => {
+        reviewPanel.classList.toggle("is-hidden", hidden);
+        if (layout) {
+          layout.classList.toggle("inspector-hidden", hidden);
+        }
+      };
+      const storedValue = window.localStorage.getItem(key);
+      applyInspectorState(storedValue === "1");
+
+      inspectorButton.addEventListener("click", () => {
+        const hidden = !reviewPanel.classList.contains("is-hidden");
+        applyInspectorState(hidden);
+        window.localStorage.setItem(key, hidden ? "1" : "0");
+      });
+    }
+  })();
+</script>
+{% endblock %}

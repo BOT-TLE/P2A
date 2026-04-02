@@ -1,0 +1,47 @@
+{% extends "ui/base.html" %}
+{% block content %}
+<header class="ui-topbar">
+  <div class="brand">
+    <h1>Recent Review Sessions</h1>
+    <p class="muted">Session traceability for local QA and architecture review.</p>
+  </div>
+  <div class="topbar-meta">
+    <a class="btn ghost" href="/ui">Back To Chat</a>
+    <form method="post" action="/ui/logout">
+      <button type="submit">Logout</button>
+    </form>
+  </div>
+</header>
+
+<section class="panel">
+  <h2>Sessions</h2>
+  {% if sessions %}
+    <div class="sessions-table-wrap">
+      <table class="kv-table">
+        <thead>
+          <tr>
+            <th>Session ID</th>
+            <th>Status</th>
+            <th>Review Label</th>
+            <th>Created</th>
+            <th>Completed</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in sessions %}
+            <tr>
+              <td><a href="/ui/sessions/{{ row.id }}"><code>{{ row.id }}</code></a></td>
+              <td>{{ row.status }}</td>
+              <td><span class="status-pill neutral">{{ row.review_status }}</span></td>
+              <td>{{ row.created_at }}</td>
+              <td>{{ row.completed_at or "-" }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="muted">No sessions found yet.</p>
+  {% endif %}
+</section>
+{% endblock %}
